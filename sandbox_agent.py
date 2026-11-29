@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config
+from life import _local_llm_url
 from world.director import LLMClient
 from world.json_repair import robust_parse
 
@@ -78,13 +79,22 @@ def director_next(llm: LLMClient, goal: str, history: list[str]) -> dict:
         f'只输出 JSON：{{"command": "...", "intent": "这一步做什么（一句）", "done": false}}'
     )
     raw = llm.chat(prompt, "只输出 JSON。", max_tokens=3000)
-    return robust_parse(raw.split("</think>")[-1])
+    text = raw.split("</think>")[-1].strip()
+    if "```" in text:
+        text = text.split("```")[1].lstrip("json").strip() if "```json" in text else text.strip("`")
+    s, e = text.find("{"), text.rfind("}")
+    if s == -1 or e == -1:
+        return {}
+    import json as _j
+    try:
+        return _j.loads(text[s:e + 1])
+    except _j.JSONDecodeError:
+        return {}
 
 
 def session_loop(goal: str, max_steps: int = 10) -> None:
-    from llm import LLMClient
     llm = LLMClient(model=config._think_model(),
-                    base_url=config.LLM_BASE_URL or config._llm_url(), timeout=300.0)
+                    base_url=config.LLM_BASE_URL or _local_llm_url(), timeout=300.0)
     history = []
     _log(f"=== 自主操作会话开始：{goal} ===")
     for step in range(max_steps):
